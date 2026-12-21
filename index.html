@@ -10,6 +10,7 @@ button,label.btn{background:#4a423c;color:#f6f1e8;border:0;border-radius:10px;pa
 #thumbs canvas.on,#thumbs canvas.over{border-color:#e0b08a}
 #stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:8px}
 #view{box-shadow:0 8px 30px #0008;touch-action:none}
+#load{position:fixed;inset:0;z-index:20;background:#000b;display:flex;align-items:center;justify-content:center;padding:24px;color:#f4ece4;text-align:center}#load[hidden],#load [hidden]{display:none}#load>div{background:#2e2a27;border-radius:16px;padding:22px;width:100%;max-width:340px;display:flex;flex-direction:column;gap:12px;align-items:center}#lbar{width:100%;height:14px;accent-color:#c98f6b}
 #msg{color:#e0b08a;text-align:center;font-size:12px;min-height:16px}
 #sheet{flex:none;max-height:40vh;overflow:auto;background:#272320;padding:10px 12px;border-radius:14px 14px 0 0;display:none}#sheet.open{display:block}
 #sheet input[type=text],#sheet input[type=date],#sheet textarea{width:100%;padding:9px;border-radius:8px;border:0;margin:4px 0 10px;font:inherit}
@@ -34,7 +35,7 @@ nav#bar{display:flex;background:#221f1d;padding:4px 4px calc(4px + env(safe-area
 <div id="sheet"></div>
 <nav id="bar"><button data-t="photos"><i>🖼</i>Photos</button><button data-t="modele"><i>▦</i>Modèle</button><button data-t="fond"><i>🎨</i>Fond</button><button data-t="page"><i>✎</i>Page</button><button data-t="export"><i>⬇</i>Exporter</button></nav>
 </div>
-<div id="gallery"><div id="gtop"></div><div id="glist"></div><div id="gact"></div></div>
+<div id="load" hidden><div><b id="ltxt"></b><progress id="lbar"></progress><small id="lsub"></small><button id="lok" class="btn main" hidden>OK</button></div></div><div id="gallery"><div id="gtop"></div><div id="glist"></div><div id="gact"></div></div>
 <input id="imp" type="file" multiple accept=".zip,image/*" hidden><input id="open" type="file" accept=".json" hidden>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script><script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script>
@@ -45,6 +46,8 @@ const blank=()=>({pages:[{t:'',s:'',rows:[]}],reserve:[]});
 let S=blank(),cur=0,sel=null,hist=[],drag=null;
 const P={}; // nom -> {blob,prev,w,h}
 const msg=t=>$('msg').textContent=t;
+function loading(text,value,max,sub){$('load').hidden=false;$('lok').hidden=true;$('lbar').hidden=false;$('ltxt').textContent=text;$('lsub').textContent=sub||'Garde l\'appli ouverte et l\'écran allumé.';if(max){$('lbar').max=max;$('lbar').value=value}else $('lbar').removeAttribute('value')}
+function loaded(text,sub){loading(text,0,0,sub||' ');$('lbar').hidden=true;$('lok').hidden=false;$('lok').onclick=()=>$('load').hidden=true}
 const hash=s=>{let h=7;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return h};
 let dbP=new Promise(r=>{try{const q=indexedDB.open('mes-albums',1);q.onupgradeneeded=()=>{q.result.createObjectStore('ph');q.result.createObjectStore('st')};q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}});
 async function put(store,k,v){const d=await dbP;if(d)try{const tx=d.transaction(store,'readwrite');tx.onabort=()=>msg('⚠ Stockage plein : la sauvegarde a échoué. Garde tes zips et « Sauvegarder le projet ».');tx.objectStore(store).put(v,k)}catch(e){msg('⚠ Sauvegarde impossible')}}
@@ -318,11 +321,13 @@ async function zipEntries(f){
    return new Blob([await new Response(part.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob()],{type})}})
  }
  return out}
-$('imp').onchange=async e=>{let n=0,bad=0,heic=0;const fresh=!S.reserve.length&&!S.pages.some(p=>p.rows.length);
+$('imp').onchange=async e=>{let n=0,bad=0,heic=0,why='';const files=[...e.target.files];if(!files.length)return;loading('Ouverture du fichier…');const fresh=!S.reserve.length&&!S.pages.some(p=>p.rows.length);
  const one=async(path,getBlob)=>{const name=path.split('/').pop();if(/\.hei[cf]$/i.test(name)){heic++;return}if(name.startsWith('._')||P[name]||!/\.(jpe?g|png|webp)$/i.test(name))return;
-  try{const blob=await getBlob();await register(name,blob,true);if(!known(name))S.reserve.push({f:name,c:'',...await dateInfo(name,blob)});msg('Import… '+(++n)+' photos (garde l\'appli ouverte)')}catch(x){bad++}};
- for(const f of e.target.files){if(/\.zip$/i.test(f.name)){try{const list=await zipEntries(f);let k=0;for(const en of list){try{await one(en.name,en.blob)}catch(x){bad++}if(++k%5===0)msg('Import du zip : '+k+' / '+list.length)}}catch(x){msg('Zip impossible à lire : vérifie qu\'il est bien téléchargé en entier');bad++}}else await one(f.name,async()=>f)}
- e.target.value='';if(fresh&&n){snap();chapters()}tab='';sel=null;commit();gallery();msg(n+' photos importées'+(bad?' ('+bad+' illisibles)':'')+(heic?' — '+heic+' photos HEIC ignorées : exporte-les en JPEG':''))};
+  try{const blob=await getBlob();await register(name,blob,true);if(!known(name))S.reserve.push({f:name,c:'',...await dateInfo(name,blob)});++n}catch(x){bad++;why=x.message||x.name}};
+ try{for(const f of files){loading('Lecture de '+f.name+'…',0,0,Math.round(f.size/1e6)+' Mo — garde l\'appli ouverte.');if(/\.zip$/i.test(f.name)){try{const list=await zipEntries(f);let k=0;for(const en of list){loading('Import : '+(++k)+' / '+list.length,k,list.length);await one(en.name,en.blob)}}catch(x){bad++;why='zip illisible ('+(x.message||x.name)+')'}}else await one(f.name,async()=>f)}
+ if(fresh&&n){loading('Mise en page…');snap();chapters()}tab='';sel=null;commit();gallery();
+ const res=n+' photos importées';msg(res);loaded(res,[bad?bad+' fichiers en échec : '+why:'',heic?heic+' photos HEIC ignorées (à exporter en JPEG)':'',!n&&!bad&&!heic?'Aucune nouvelle photo dans ce fichier (déjà importées ou autre format).':''].filter(Boolean).join(' · '))
+ }catch(x){loaded('L\'import a échoué',(x.message||x.name)+' — fais une capture de ce message.')}finally{e.target.value=''}};
 /* --- paquet léger à envoyer à Claude : planches numérotées + projet --- */
 const forClaude=async()=>{try{const items=[...S.pages.flatMap(p=>p.rows.flat()),...S.reserve].filter(i=>P[i.f]);if(!items.length)return msg('Importe d\'abord des photos');
  const z=new JSZip(),c=document.createElement('canvas');c.width=1800;const x=c.getContext('2d');
