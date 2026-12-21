@@ -1,0 +1,1 @@
+{"name": "Mes albums", "short_name": "Albums", "start_url": "./", "display": "standalone", "background_color": "#2e2a27", "theme_color": "#221f1d", "lang": "fr", "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
