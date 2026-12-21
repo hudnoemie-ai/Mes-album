@@ -243,6 +243,7 @@ function gallery(){const G=$('gallery'),top=$('gtop'),list=$('glist'),keep=list.
  const all=everywhere(),where=new Map();S.pages.forEach((p,i)=>p.rows.flat().forEach(x=>where.set(x,i)));marked.forEach(x=>{if(!all.includes(x))marked.delete(x)});
  btn(top,'‹ Page',closeGallery);el('b',{textContent:all.length+' photos'},top);el('label',{textContent:'+ Importer',className:'btn main',htmlFor:'imp'},top);
  if(!all.length)el('p',{textContent:'Aucune photo pour le moment. Touche « + Importer » : tu peux choisir des photos ou des zips.'},list);
+ if(S.reserve.length)btn(list,'Ajouter à l\'album ('+S.reserve.length+' photos)',addAll,'main');
  const groups={};all.slice().sort((a,b)=>keyOf(a).localeCompare(keyOf(b))).forEach(i=>(groups[keyOf(i).slice(0,6)]??=[]).push(i));
  for(const k of Object.keys(groups).sort()){const items=groups[k];el('h3',{textContent:(k?M[+k.slice(4)-1]+' '+k.slice(0,4):'Sans date')+' ('+items.length+')'},list);const g=el('div',{className:'tiles'},list);
   for(const it of items){const d=el('div',{className:'tile'+(marked.has(it)?' sel':'')},g),p=P[it.f];if(p)el('img',{src:p.url,loading:'lazy',title:it.f},d);else el('span',{textContent:it.f},d);
@@ -294,12 +295,20 @@ async function dateInfo(name,blob){let m=name.match(/(20\d\d)(\d\d)(\d\d)/);
  if(!m||!M[m[2]-1]){const h=new TextDecoder('latin1').decode(await blob.slice(0,131072).arrayBuffer());m=h.match(/(20\d\d):(\d\d):(\d\d) \d\d:\d\d/)}
  return m&&M[m[2]-1]?{d:fr(m[1],+m[2],+m[3]),k:m[1]+m[2]+m[3]}:{d:'',k:''}}
 /* album vide : un chapitre par mois, 6 photos par page au plus */
-function chapters(){const undated=S.reserve.filter(i=>!i.k),list=S.reserve.filter(i=>i.k).sort((a,b)=>(a.k||'9').localeCompare(b.k||'9')),months={};list.forEach(i=>(months[(i.k||'').slice(0,6)]??=[]).push(i));
+function monthPages(src){const list=src.filter(i=>i.k).sort((a,b)=>(a.k||'9').localeCompare(b.k||'9')),months={};list.forEach(i=>(months[(i.k||'').slice(0,6)]??=[]).push(i));
  const pages=[];Object.keys(months).sort((a,b)=>(a||'9').localeCompare(b||'9')).forEach((k,n)=>{const a=months[k],m=+k.slice(4),size=Math.ceil(a.length/Math.ceil(a.length/6));
   const th=!k?'pop':[12,1,2].includes(m)?'hiver':[7,8].includes(m)?'mer':[9,10,11].includes(m)?'mont':'pop';
   const name=k?M[m-1][0].toUpperCase()+M[m-1].slice(1)+' '+k.slice(0,4):'Et aussi...';
   for(let i=0;i<a.length;i+=size){const pg={t:i?'':name,s:i?'':'chapitre '+(n+1),th,rows:[a.slice(i,i+size)]};arrange(pg);pages.push(pg)}});
- if(pages.length){S.pages=pages;S.reserve=undated;cur=0}}
+ return pages}
+function chapters(){const pages=monthPages(S.reserve);if(pages.length){S.pages=pages;S.reserve=S.reserve.filter(i=>!i.k);cur=0}}
+/* bouton « Ajouter à l'album » : range toutes les photos non placées */
+function addAll(){snap();const res=S.reserve,dated=res.filter(i=>i.k).sort((a,b)=>a.k.localeCompare(b.k)),undated=res.filter(i=>!i.k);S.reserve=[];
+ S.pages=S.pages.filter(p=>p.rows.length||p.t||p.s||p.txt);
+ if(dated.length){if(S.pages.some(p=>p.rows.flat().some(keyOf)))placeByDate(dated);else S.pages.push(...monthPages(dated))}
+ for(let i=0;i<undated.length;i+=6){const pg={t:i?'':'Et aussi...',s:'',th:'pop',rows:[undated.slice(i,i+6)]};arrange(pg);S.pages.push(pg)}
+ cur=0;marked.clear();save();gallery();loaded(res.length+' photos ajoutées',S.pages.length+' pages dans l\'album'+(undated.length?' · '+undated.length+' sans date, rangées à la fin':''))}
+
 async function zipEntries(f){
  const view=async(a,b)=>new DataView(await f.slice(a,b).arrayBuffer()),u64=(v,o)=>Number(v.getBigUint64(o,true));
  const start=Math.max(0,f.size-65557),end=await view(start,f.size);let i=end.byteLength-22;
