@@ -297,10 +297,31 @@ function chapters(){const undated=S.reserve.filter(i=>!i.k),list=S.reserve.filte
   const name=k?M[m-1][0].toUpperCase()+M[m-1].slice(1)+' '+k.slice(0,4):'Et aussi...';
   for(let i=0;i<a.length;i+=size){const pg={t:i?'':name,s:i?'':'chapitre '+(n+1),th,rows:[a.slice(i,i+size)]};arrange(pg);pages.push(pg)}});
  if(pages.length){S.pages=pages;S.reserve=undated;cur=0}}
+async function zipEntries(f){
+ const view=async(a,b)=>new DataView(await f.slice(a,b).arrayBuffer()),u64=(v,o)=>Number(v.getBigUint64(o,true));
+ const start=Math.max(0,f.size-65557),end=await view(start,f.size);let i=end.byteLength-22;
+ while(i>=0&&end.getUint32(i,true)!==0x06054b50)i--;
+ if(i<0)throw new Error('zip incomplet');
+ let count=end.getUint16(i+10,true),size=end.getUint32(i+12,true),off=end.getUint32(i+16,true);
+ if(count===0xffff||size===0xffffffff||off===0xffffffff){const at=u64(await view(start+i-20,start+i),8),z=await view(at,at+56);count=u64(z,32);size=u64(z,40);off=u64(z,48)}
+ const d=await view(off,off+size),dec=new TextDecoder(),out=[];let q=0;
+ for(let n=0;n<count;n++){
+  const method=d.getUint16(q+10,true),nl=d.getUint16(q+28,true),xl=d.getUint16(q+30,true),cl=d.getUint16(q+32,true);
+  let cs=d.getUint32(q+20,true),us=d.getUint32(q+24,true),lo=d.getUint32(q+42,true);
+  const name=dec.decode(new Uint8Array(d.buffer,q+46,nl));
+  for(let x=q+46+nl;x+4<=q+46+nl+xl;x+=4+d.getUint16(x+2,true))if(d.getUint16(x,true)===1){let y=x+4;if(us===0xffffffff){us=u64(d,y);y+=8}if(cs===0xffffffff){cs=u64(d,y);y+=8}if(lo===0xffffffff)lo=u64(d,y)}
+  q+=46+nl+xl+cl;
+  if(!name.endsWith('/'))out.push({name,blob:async()=>{
+   const h=await view(lo,lo+30),s=lo+30+h.getUint16(26,true)+h.getUint16(28,true),part=f.slice(s,s+cs),type=/\.png$/i.test(name)?'image/png':/\.webp$/i.test(name)?'image/webp':'image/jpeg';
+   if(method===0)return new Blob([part],{type});
+   if(method!==8)throw new Error('compression non gérée');
+   return new Blob([await new Response(part.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob()],{type})}})
+ }
+ return out}
 $('imp').onchange=async e=>{let n=0,bad=0,heic=0;const fresh=!S.reserve.length&&!S.pages.some(p=>p.rows.length);
  const one=async(path,getBlob)=>{const name=path.split('/').pop();if(/\.hei[cf]$/i.test(name)){heic++;return}if(name.startsWith('._')||P[name]||!/\.(jpe?g|png|webp)$/i.test(name))return;
   try{const blob=await getBlob();await register(name,blob,true);if(!known(name))S.reserve.push({f:name,c:'',...await dateInfo(name,blob)});msg('Import… '+(++n)+' photos (garde l\'appli ouverte)')}catch(x){bad++}};
- for(const f of e.target.files){if(/\.zip$/i.test(f.name)){try{const z=await JSZip.loadAsync(f);for(const en of Object.values(z.files))if(!en.dir)await one(en.name,()=>en.async('blob'))}catch(x){bad++}}else await one(f.name,async()=>f)}
+ for(const f of e.target.files){if(/\.zip$/i.test(f.name)){try{const list=await zipEntries(f);let k=0;for(const en of list){try{await one(en.name,en.blob)}catch(x){bad++}if(++k%5===0)msg('Import du zip : '+k+' / '+list.length)}}catch(x){msg('Zip impossible à lire : vérifie qu\'il est bien téléchargé en entier');bad++}}else await one(f.name,async()=>f)}
  e.target.value='';if(fresh&&n){snap();chapters()}tab='';sel=null;commit();gallery();msg(n+' photos importées'+(bad?' ('+bad+' illisibles)':'')+(heic?' — '+heic+' photos HEIC ignorées : exporte-les en JPEG':''))};
 /* --- paquet léger à envoyer à Claude : planches numérotées + projet --- */
 const forClaude=async()=>{try{const items=[...S.pages.flatMap(p=>p.rows.flat()),...S.reserve].filter(i=>P[i.f]);if(!items.length)return msg('Importe d\'abord des photos');
