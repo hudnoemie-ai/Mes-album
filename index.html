@@ -36,7 +36,7 @@ nav#bar{display:flex;background:#221f1d;padding:4px 4px calc(4px + env(safe-area
 <nav id="bar"><button data-t="photos"><i>🖼</i>Photos</button><button data-t="modele"><i>▦</i>Modèle</button><button data-t="fond"><i>🎨</i>Fond</button><button data-t="page"><i>✎</i>Page</button><button data-t="export"><i>⬇</i>Exporter</button></nav>
 </div>
 <div id="load" hidden><div><b id="ltxt"></b><progress id="lbar"></progress><small id="lsub"></small><button id="lok" class="btn main" hidden>OK</button></div></div><div id="gallery"><div id="gtop"></div><div id="glist"></div><div id="gact"></div></div>
-<input id="imp" type="file" multiple accept=".zip,image/*" hidden><input id="open" type="file" accept=".json" hidden>
+<input id="imp" type="file" multiple hidden><input id="open" type="file" hidden>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script><script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script>
 const FONTS={'Caveat':'https://cdn.jsdelivr.net/npm/@fontsource/caveat@5/files/caveat-latin-700-normal.woff2','Permanent Marker':'https://cdn.jsdelivr.net/npm/@fontsource/permanent-marker@5/files/permanent-marker-latin-400-normal.woff2'};
@@ -330,7 +330,12 @@ async function zipEntries(f){
    return new Blob([await new Response(part.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob()],{type})}})
  }
  return out}
-$('imp').onchange=async e=>{let n=0,bad=0,heic=0,why='';const files=[...e.target.files];if(!files.length)return;loading('Ouverture du fichier…');const fresh=!S.reserve.length&&!S.pages.some(p=>p.rows.length);
+$('imp').onchange=async e=>{let n=0,bad=0,heic=0,why='';const files=[...e.target.files];if(!files.length)return;loading('Ouverture du fichier…');
+ /* un fichier de mise en page (.json) peut aussi passer par « + Importer » */
+ const pj=[];for(const f of files)if(/\.json$/i.test(f.name)||f.type==='application/json')pj.push(f);
+ if(pj.length){try{const d=JSON.parse(await pj[0].text());if(!Array.isArray(d.pages)||!Array.isArray(d.reserve))throw 0;snap();S=d;cur=0;sel=null;tab='';commit();closeGallery();
+   const miss=everywhere().filter(i=>!P[i.f]).length;loaded('Mise en page installée',S.pages.length+' pages'+(miss?' · il manque '+miss+' photos : importe le zip restant':''))}
+  catch(x){loaded('Ce fichier n\'est pas une mise en page d\'album')}e.target.value='';return}const fresh=!S.reserve.length&&!S.pages.some(p=>p.rows.length);
  const one=async(path,getBlob)=>{const name=path.split('/').pop();if(/\.hei[cf]$/i.test(name)){heic++;return}if(name.startsWith('._')||P[name]||!/\.(jpe?g|png|webp)$/i.test(name))return;
   try{const blob=await getBlob();await register(name,blob,true);if(!known(name))S.reserve.push({f:name,c:'',...await dateInfo(name,blob)});++n}catch(x){bad++;why=x.message||x.name}};
  try{for(const f of files){loading('Lecture de '+f.name+'…',0,0,Math.round(f.size/1e6)+' Mo — garde l\'appli ouverte.');if(/\.zip$/i.test(f.name)){try{const list=await zipEntries(f);let k=0;for(const en of list){loading('Import : '+(++k)+' / '+list.length,k,list.length);await one(en.name,en.blob)}}catch(x){bad++;why='zip illisible ('+(x.message||x.name)+')'}}else await one(f.name,async()=>f)}
